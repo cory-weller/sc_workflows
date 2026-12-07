@@ -189,12 +189,28 @@ rule extract_qc_barcodes:
         slurm_partition       = qc_extract.partition
     script: "scripts/extract_qc_barcodes.sh"
 
+rule pileup_qc_bam:
+    '''
+    Generates library-specific VCF for subsetting bam
+    ~60 min runtime with 12 cpu
+    '''
+    input: bam=cellranger.dir + '_QC/{library}/possorted_genome_bam.bam'
+    output: vcf=config.data_dir + '/FREEMUXLET/{library}/ALL_AF_qc_bam.vcf.gz'
+    params:
+        REF_FASTA=cellranger.transcriptome,
+        scratch=slurm.scratch_dir,
+    conda: 'envs/python-env.yaml'
+    resources:
+        cpus_per_task = cellsnp.cpus_per_task
+    script: 'scripts/pileup.sh'
+
 
 rule download_variants:
     '''
     downloads hg38 list of 7.4M SNPs with minor allele frequency (MAF) > 0.05
+    If this fails to download the complete file, retrieve it manually and place in the DATA/ directory.
     '''
-    output: variant_vcf=cellbender.dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz'
+    output: variant_vcf=config.data_dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz'
     params: link = 'https://downloads.sourceforge.net/project/cellsnp/SNPlist/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz?ts=gAAAAABq21sviO-5LbOYEPzRReat1QUDD3Hdtj95e7DB13ajy2_BuQxYVdrDk4881BDw1YhHlzOcyqXkoU4jPtf1P3GdkQ2s3A%3D%3D&r=https%3A%2F%2Fsourceforge.net%2Fprojects%2Fcellsnp%2Ffiles%2FSNPlist%2Fgenome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz%2Fdownload'
     shell:
         '''
@@ -207,8 +223,8 @@ rule cellsnplite:
     Mode 2a: droplet based single cells without given SNPs (infer variants from pileup)
     '''
     input: 
-        qc_bam = cellranger.dir + '/{library}/possorted_genome_bam.bam',
-        variant_vcf=cellbender.dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz',
+        qc_bam = cellranger.dir + '_QC/{library}/possorted_genome_bam.bam',
+        variant_vcf=config.data_dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz',
         good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt'
     output:
         vcf = cellranger.dir + '_QC/{library}/cellSNP/cellSNP.cells.sorted.vcf.gz'

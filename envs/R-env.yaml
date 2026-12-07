@@ -5,3 +5,7 @@ dependencies:
   - r-base=4.4
   - r-data.table
   - r-openxlsx
+  - r-foreach
+  - r-domc
+  - r-ggplot2
+  - r-viridis
