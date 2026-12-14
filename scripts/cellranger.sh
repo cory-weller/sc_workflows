@@ -24,6 +24,7 @@ CMD=(cellranger count \
     --libraries $(basename ${snakemake_input[csv]}) \
     --transcriptome ${snakemake_params[transcriptome]} \
     --disable-cell-annotation \
+    --chemistry ${snakemake_params[chemistry]} \
     --nosecondary)
     
 echo ${CMD[@]}
