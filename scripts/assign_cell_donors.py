@@ -83,10 +83,11 @@ meta = meta.drop(columns=['prob_max','prob_doublet','n_vars','best_singlet','bes
 
 adata = adata[adata.obs_names.isin(meta.index)].copy()
 adata.obs = adata.obs.join(meta, how="left")
-adata.obs['library'] = snakemake.wildcards.library
+adata.obs['batch'] = snakemake.wildcards.library
 
 
-adata.obs['cellbc'] = adata.obs.index + '_' + adata.obs['donor_id']
+adata.obs['cellbc'] = adata.obs['donor_id'] + '___' + adata.obs.index
+del adata.obs['donor_id']
 adata.obs = adata.obs.set_index('cellbc')
 
 adata.write_h5ad(snakemake.output.out_h5)

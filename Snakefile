@@ -153,6 +153,17 @@ rule cellsnplite:
         slurm_partition = cellsnp.partition
     script: 'scripts/cellsnp-lite.sh'
 
+rule concat_anndata:
+    '''
+    combines anndata objects into a single large object
+    '''
+    input: []   # define using _with_ keyword
+    output: []  # define using _with_ keyword
+    conda: 'envs/python-env.yaml'
+    resources:
+        mem_mb          = 700000
+    script: 'scripts/concat-anndata.py'
+
 # rule sort_cellsnp:
 #     '''
 #     Sorts cellsnp vcf so it can be used with Vireo
@@ -232,7 +243,7 @@ rule assign_cell_donors:
         demux_summary = vireo.dir + '/{library}/vireo/summary.tsv',
         in_h5 = cellbender.dir + '/{library}/output_filtered.h5'
     output:
-        out_h5 = cellbender.dir + '/{library}/demux.h5'
+        out_h5 = cellbender.dir + '/{library}/demux_cells.h5'
     conda: 'envs/python-env.yaml'
     params:
         min_fraction = vireo.min_fraction,
