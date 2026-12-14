@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 
+from pathlib import Path
 from snakemake.utils import min_version
 import yaml
  
 min_version("9.0")
 
 
-from sc_workflows.helpers import DotDict
+from sc_workflows.scripts.helpers import DotDict
 
 # Make more easily-accessible dicts
 config = DotDict(config)
@@ -20,9 +21,57 @@ vireo = config.vireo
 preprocess = config.preprocess
 scanpy_single = config.scanpy_single
 
+rule get_synapse_metadata:
+    """
+    Iterates over synapse IDs defined in config.yaml, recursively,
+    retrieving file metadata and writing to separate metadata.tsv files.
+    Outputs metadata in nested directories, reflecting file structure on synapse.
+    Requires a synapse authentication token, its location defined in config.yaml
+    """
+    output: metadata_file = config.synapse.metadata_file
+    conda: 'envs/python-env.yaml'
+    params:
+        clobber = config.synapse.clobber,
+        tokenfile = config.synapse.tokenfile,
+        datasets = config.synapse.datasets,
+    script: 'scripts/get_synapse_metadata.py'
+
+
+
+rule download_synapse_data:
+    """
+    Iterates over the combined metadata folder. For every file, in the list,
+    if the file does not exist: it is downloaded using synapse get.
+    If the file exists,
+        If file.md5 has not been generated, it is generated.
+        file.md5 is compared to the metadata table.
+        if the md5 values do not match,
+            the file and file.md5 are deleted.
+            The bad file is logged as an error.
+    Only if no errors occur does .download-check get generated.
+    """
+    input: metadata_file = config.synapse.metadata_file
+    output: touchfile='.download_data.done'
+    conda: 'envs/python-env.yaml'
+    params:
+        clobber = config.synapse.clobber,
+        tokenfile = config.synapse.tokenfile,
+    script: 'scripts/download_synapse_data.py'
+
+rule build_library_csv:
+    input: config.preprocess.reads_organized + '/{ID}/rename.done'
+    output: config.cellranger.dir + '/{ID}/libraries.csv'
+    shell:
+        '''
+        echo "fastqs,sample,library_type," > {output}
+        dir_name=$(readlink -e {input})
+        echo "$dir_name,sample,Gene Expression," >> {output}
+        '''
+
 rule run_cellranger:
     input: csv = cellranger.dir + '/{library}/libraries.csv'
-    output: bam = cellranger.dir + '/{library}/possorted_genome_bam.bam'
+    output: bam = cellranger.dir + '/{library}/possorted_genome_bam.bam',
+            raw_h5= cellranger.dir + '/{library}/raw_feature_bc_matrix.h5'
     envmodules: cellranger.module
     params:
         create_bam = cellranger.create_bam,
@@ -37,22 +86,22 @@ rule run_cellranger:
         runtime= cellranger.runtime,
     script: 'scripts/cellranger.sh'
 
-rule run_cellbender:
-    input: raw=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5'
-    output: filtered= cellbender.dir + '/{library}/output_filtered.h5'
-    resources:
-        slurm_partition = slurm.gpu_partition,
-        gres = f"lscratch:{cellbender.scratch_gb}",
-        slurm_extra = slurm.gpu_extra,
-        cpus_per_task= cellbender.cpus_per_task,
-        mem_mb= cellbender.mem_mb,
-        runtime= cellbender.runtime,
-    params:
-        scratch=slurm.scratch_dir
-    script: 'scripts/cellbender.sh'
+# rule run_cellbender:
+#     input: raw_h5=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5'
+#     output: filtered= cellbender.dir + '/{library}/output_filtered.h5'
+#     resources:
+#         slurm_partition = slurm.gpu_partition,
+#         gres = f"lscratch:{cellbender.scratch_gb}",
+#         slurm_extra = slurm.gpu_extra,
+#         cpus_per_task= cellbender.cpus_per_task,
+#         mem_mb= cellbender.mem_mb,
+#         runtime= cellbender.runtime,
+#     params:
+#         scratch=slurm.scratch_dir
+#     script: 'scripts/cellbender.sh'
 
 rule cellbender_apptainer:
-    input: raw=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5'
+    input: raw_h5=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5'
     output: filtered=cellbender.dir + '/{library}/output_filtered.h5'
     resources:
         slurm_partition = slurm.card_patition,
@@ -76,14 +125,37 @@ rule qc_barcodes:
     input: cellbenderh5=cellbender.dir + '/{library}/output_filtered.h5'
     output: good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt'
     conda: 'envs/python-env.yaml'
+    group: 'qc_serial'
+    threads: 2
     params:
         genes_min = qc.genes_min,
         mito_max = qc.mito_max,
         ribo_max = qc.ribo_max,
         doublet_max = qc.doublet_max
     resources:
-        mem_mb = qc.mem_mb
+        mem_mb = qc.mem_mb,
+        serial_slot = 1,
+        cpus_per_task = 1
     script: 'scripts/qc-barcodes.py'
+
+# rule qc_cellbenderh5:
+#     '''
+#     generates a list of qc-acceptable barcodes
+#     '''
+#     input: cellbenderh5=cellbender.dir + '/{library}/output_filtered.h5'
+#     conda: 'envs/python-env.yaml'
+#     group: 'qc_serial'
+#     threads: 2
+#     params:
+#         genes_min = qc.genes_min,
+#         mito_max = qc.mito_max,
+#         ribo_max = qc.ribo_max,
+#         doublet_max = qc.doublet_max
+#     resources:
+#         mem_mb = qc.mem_mb,
+#         serial_slot = 1,
+#         cpus_per_task = 1
+#     script: 'scripts/qc-cellbenderh5.py'
 
 rule download_10x_subset_binary:
     '''
@@ -104,7 +176,7 @@ rule extract_qc_barcodes:
     input: 
         bam = cellranger.dir + '/{library}/possorted_genome_bam.bam',
         good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt',
-        tenx_subset_binary=cellbender.dir + '/subset-bam_linux'
+        tenx_subset_binary=ancient(cellbender.dir + '/subset-bam_linux')
     output:
         qc_bam = cellranger.dir + '_QC/{library}/possorted_genome_bam.bam'
     params:
@@ -117,12 +189,28 @@ rule extract_qc_barcodes:
         slurm_partition       = qc_extract.partition
     script: "scripts/extract_qc_barcodes.sh"
 
+rule pileup_qc_bam:
+    '''
+    Generates library-specific VCF for subsetting bam
+    ~60 min runtime with 12 cpu
+    '''
+    input: bam=cellranger.dir + '_QC/{library}/possorted_genome_bam.bam'
+    output: vcf=config.data_dir + '/FREEMUXLET/{library}/ALL_AF_qc_bam.vcf.gz'
+    params:
+        REF_FASTA=cellranger.transcriptome,
+        scratch=slurm.scratch_dir,
+    conda: 'envs/python-env.yaml'
+    resources:
+        cpus_per_task = cellsnp.cpus_per_task
+    script: 'scripts/pileup.sh'
+
 
 rule download_variants:
     '''
     downloads hg38 list of 7.4M SNPs with minor allele frequency (MAF) > 0.05
+    If this fails to download the complete file, retrieve it manually and place in the DATA/ directory.
     '''
-    output: variant_vcf=cellbender.dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz'
+    output: variant_vcf=config.data_dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz'
     params: link = 'https://downloads.sourceforge.net/project/cellsnp/SNPlist/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz?ts=gAAAAABq21sviO-5LbOYEPzRReat1QUDD3Hdtj95e7DB13ajy2_BuQxYVdrDk4881BDw1YhHlzOcyqXkoU4jPtf1P3GdkQ2s3A%3D%3D&r=https%3A%2F%2Fsourceforge.net%2Fprojects%2Fcellsnp%2Ffiles%2FSNPlist%2Fgenome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz%2Fdownload'
     shell:
         '''
@@ -135,8 +223,8 @@ rule cellsnplite:
     Mode 2a: droplet based single cells without given SNPs (infer variants from pileup)
     '''
     input: 
-        qc_bam = cellranger.dir + '/{library}/possorted_genome_bam.bam',
-        variant_vcf=cellbender.dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz',
+        qc_bam = cellranger.dir + '_QC/{library}/possorted_genome_bam.bam',
+        variant_vcf=config.data_dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz',
         good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt'
     output:
         vcf = cellranger.dir + '_QC/{library}/cellSNP/cellSNP.cells.sorted.vcf.gz'
