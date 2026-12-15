@@ -21,6 +21,13 @@ vireo = config.vireo
 preprocess = config.preprocess
 scanpy_single = config.scanpy_single
 
+# Set environment variables to be passed to rules
+os.environ["APPTAINER_BINDPATH"] = config.apptainer.binds
+os.environ["APPTAINER_CACHEDIR"] = config.apptainer.cache
+envvars:
+    'APPTAINER_BINDPATH',
+    'APPTAINER_CACHEDIR'
+
 rule get_synapse_metadata:
     """
     Iterates over synapse IDs defined in config.yaml, recursively,
@@ -101,9 +108,18 @@ rule run_cellranger:
 #         scratch=slurm.scratch_dir
 #     script: 'scripts/cellbender.sh'
 
+rule download_cellbender_image_file:
+    output: cellbender.apptainer
+    shell:
+        '''
+        
+        '''
+
 rule cellbender_apptainer:
-    input: raw_h5=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5'
+    input: raw_h5=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5',
+            cellbender_image_file = cellbender.apptainer
     output: filtered=cellbender.dir + '/{library}/output_filtered.h5'
+    container: config.apptainer.cellbender
     resources:
         slurm_partition = slurm.card_patition,
         gres = f"lscratch:{cellbender.scratch_gb}",
@@ -115,7 +131,6 @@ rule cellbender_apptainer:
     params:
         scratch=slurm.scratch_dir,
         cellbender_sif=cellbender.apptainer,
-        apptainer_binds=config.apptainer_binds
     script: 'scripts/apptainer_cellbender.sh'
 
 

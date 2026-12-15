@@ -4,25 +4,26 @@
 export TMPDIR=$(envsubst <<< ${snakemake_params[scratch]})
 echo "Temporary working directory: $TMPDIR"
 
-# Get full path name for outputs
+
 INH5=$(readlink -e ${snakemake_input[raw_h5]})
+echo $INH5
 OUTDIR=$(dirname $(readlink -m ${snakemake_output[filtered]}))
 
 
 # Work in temporary dir
 cd $TMPDIR || exit 1
-TMPDIR=$PWD
 
 echo in directory $PWD
 echo $(ls -la "$PWD")
-#touch test-file.txt
 
-module load apptainer
-
-export APPTAINER_BINDPATH="${snakemake_params[apptainer_binds]}"
+# # Build command from snakemake input and output
+# CMD=(apptainer exec ${snakemake_params[cellbender_sif]} cellbender remove-background \
+#     --cuda \
+#     --input $INH5 \
+#     --output output.h5)
 
 # Build command from snakemake input and output
-CMD=(apptainer exec ${snakemake_params[cellbender_sif]} cellbender remove-background \
+CMD=(cellbender remove-background \
     --cuda \
     --input $INH5 \
     --output output.h5)
