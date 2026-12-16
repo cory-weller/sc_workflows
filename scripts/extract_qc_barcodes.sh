@@ -17,7 +17,7 @@ echo $TMPDIR
 
 cd $TMPDIR
 
-${tenx_subset_binary} \
+subset-bam \
     --bam ${bam} \
     --cores ${snakemake_resources[cpus_per_task]} \
     --cell-barcodes ${good_bcs} \

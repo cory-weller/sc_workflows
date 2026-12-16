@@ -108,12 +108,6 @@ rule run_cellranger:
 #         scratch=slurm.scratch_dir
 #     script: 'scripts/cellbender.sh'
 
-rule download_cellbender_image_file:
-    output: cellbender.apptainer
-    shell:
-        '''
-        
-        '''
 
 rule cellbender_apptainer:
     input: raw_h5=cellranger.dir + '/{library}/raw_feature_bc_matrix.h5',
@@ -140,7 +134,7 @@ rule qc_barcodes:
     '''
     input: cellbenderh5=cellbender.dir + '/{library}/output_filtered.h5'
     output: good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt'
-    conda: 'envs/python-env.yaml'
+    container: config.apptainer.python
     group: 'qc_serial'
     threads: 2
     params:
@@ -173,17 +167,17 @@ rule qc_barcodes:
 #         cpus_per_task = 1
 #     script: 'scripts/qc-cellbenderh5.py'
 
-rule download_10x_subset_binary:
-    '''
-    downloads subset-bam_linux from github
-    '''
-    output: tenx_subset_binary=cellbender.dir + '/subset-bam_linux'
-    params: link = 'https://github.com/10XGenomics/subset-bam/releases/download/v1.1.0/subset-bam_linux'
-    shell:
-        '''
-        wget -P {config.cellbender.dir}/ {params.link} 
-        chmod +x {output}
-        '''
+# rule download_10x_subset_binary:
+#     '''
+#     downloads subset-bam_linux from github
+#     '''
+#     output: tenx_subset_binary=cellbender.dir + '/subset-bam_linux'
+#     params: link = 'https://github.com/10XGenomics/subset-bam/releases/download/v1.1.0/subset-bam_linux'
+#     shell:
+#         '''
+#         wget -P {config.cellbender.dir}/ {params.link} 
+#         chmod +x {output}
+#         '''
 
 rule extract_qc_barcodes:
     '''
@@ -192,9 +186,9 @@ rule extract_qc_barcodes:
     input: 
         bam = cellranger.dir + '/{library}/possorted_genome_bam.bam',
         good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt',
-        tenx_subset_binary=ancient(cellbender.dir + '/subset-bam_linux')
     output:
         qc_bam = cellranger.dir + '_QC/{library}/possorted_genome_bam.bam'
+    container: 'oras://quay.io/wellerca/sysbio-apptainer/tenxsubset:v1'
     params:
         scratch=slurm.scratch_dir,
     resources:
