@@ -64,7 +64,7 @@ def require_path(path, label, kind, create=False):
 
 
 
-def get_md5(path:PosixPath):
+def get_md5(path):
     path = str(path.resolve().absolute())
     hash_md5 = hashlib.md5()
     with open(path, "rb") as f:
