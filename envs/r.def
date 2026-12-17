@@ -1,0 +1,64 @@
+Bootstrap: docker
+From: condaforge/miniforge3:latest
+
+%labels
+    Description R 4.4 environment (data.table, openxlsx, foreach, doMC, ggplot2, viridis)
+
+%help
+    Container with R 4.4 and common data-analysis packages.
+    Build:  apptainer build r44.sif r44.def
+    Run:    apptainer exec r44.sif Rscript script.R
+    Bind data dirs with:  --bind /path/to/data
+
+%post
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+
+    # Minimal system packages (compilers are a fallback in case a package
+    # ever needs to be installed from source later)
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        ca-certificates build-essential
+    rm -rf /var/lib/apt/lists/*
+
+    # Write the conda environment spec
+    cat > /tmp/environment.yml <<'EOF'
+name: r44
+channels:
+    - conda-forge
+dependencies:
+    - r-base=4.4
+    - r-data.table
+    - r-openxlsx
+    - r-foreach
+    - r-domc
+    - r-ggplot2
+    - r-viridis
+EOF
+
+    conda config --system --set channel_priority strict
+    conda env create -f /tmp/environment.yml
+    conda clean -afy
+    rm -f /tmp/environment.yml
+
+    # Sanity checks at build time
+    /opt/conda/envs/r44/bin/R --version | head -1
+    /opt/conda/envs/r44/bin/Rscript -e 'suppressPackageStartupMessages({library(data.table); library(openxlsx); library(foreach); library(doMC); library(ggplot2); library(viridis)}); cat("R library load OK\n")'
+
+%environment
+    export LC_ALL=C
+    export PATH=/opt/conda/envs/r44/bin:/opt/conda/bin:$PATH
+    export CONDA_DEFAULT_ENV=r44
+    export CONDA_PREFIX=/opt/conda/envs/r44
+    export R_LIBS_USER=/opt/conda/envs/r44/lib/R/library
+
+    # Writable caches (container filesystem is read-only at runtime)
+    export XDG_CACHE_HOME=${TMPDIR:-/tmp}/xdg_cache_$(id -u)
+    mkdir -p "$XDG_CACHE_HOME" 2>/dev/null || true
+
+%runscript
+    exec "$@"
+
+%test
+    R --version | head -1
+    Rscript -e 'suppressPackageStartupMessages({library(data.table); library(openxlsx); library(foreach); library(doMC); library(ggplot2); library(viridis)}); cat("R library load OK\n")'

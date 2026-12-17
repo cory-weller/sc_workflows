@@ -1,0 +1,86 @@
+Bootstrap: docker
+From: condaforge/miniforge3:latest
+
+%labels
+    Description sysbiosinglecell environment (snakemake, scanpy, cellsnp-lite, vireo, ...)
+
+%help
+    Container replicating the conda env "sysbiosinglecell".
+    Build:  apptainer build sysbiosinglecell.sif sysbiosinglecell.def
+    Run:    apptainer exec sysbiosinglecell.sif snakemake --version
+    Bind data dirs with:  --bind /path/to/data
+
+%files
+    # (none)
+
+%post
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
+
+    # System packages: git needed for the pip git+https install; compilers
+    # as a fallback if any pip dependency needs to build from source.
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        git ca-certificates build-essential
+    rm -rf /var/lib/apt/lists/*
+
+    # Write the conda environment spec
+    cat > /tmp/environment.yml <<'EOF'
+name: sysbiosinglecell
+channels:
+    - conda-forge
+    - bioconda
+dependencies:
+    - python=3.12
+    - snakemake
+    - pandas
+    - pyyaml
+    - numpy
+    - scanpy
+    - scrublet
+    - scikit-image
+    - anndata
+    - scipy
+    - regex
+    - cellsnp-lite
+    - bcftools
+    - bedops
+    - pip
+    - pip:
+        - synapseclient
+        - git+https://github.com/single-cell-genetics/vireo
+EOF
+
+    conda config --system --set channel_priority strict
+    conda env create -f /tmp/environment.yml
+    conda clean -afy
+    rm -f /tmp/environment.yml
+
+    # Sanity checks at build time
+    /opt/conda/envs/sysbiosinglecell/bin/python -c "import scanpy, scrublet, skimage, anndata, vireoSNP, synapseclient; print('python imports OK')"
+    /opt/conda/envs/sysbiosinglecell/bin/cellsnp-lite --version || true
+    /opt/conda/envs/sysbiosinglecell/bin/bcftools --version | head -1
+
+%environment
+    export LC_ALL=C
+    export PATH=/opt/conda/envs/sysbiosinglecell/bin:/opt/conda/bin:$PATH
+    export CONDA_DEFAULT_ENV=sysbiosinglecell
+    export CONDA_PREFIX=/opt/conda/envs/sysbiosinglecell
+    export PYTHONNOUSERSITE=1
+
+    # Writable caches (container filesystem is read-only at runtime)
+    export NUMBA_CACHE_DIR=${TMPDIR:-/tmp}/numba_cache_$(id -u)
+    export MPLCONFIGDIR=${TMPDIR:-/tmp}/mpl_$(id -u)
+    export XDG_CACHE_HOME=${TMPDIR:-/tmp}/xdg_cache_$(id -u)
+    mkdir -p "$NUMBA_CACHE_DIR" "$MPLCONFIGDIR" "$XDG_CACHE_HOME" 2>/dev/null || true
+
+%runscript
+    exec "$@"
+
+%test
+    python --version
+    snakemake --version
+    python -c "import pandas, numpy, scipy, yaml, regex, scanpy, scrublet, skimage, anndata, vireoSNP, synapseclient"
+    cellsnp-lite --version || true
+    bcftools --version | head -1
+    bedops --version | head -3

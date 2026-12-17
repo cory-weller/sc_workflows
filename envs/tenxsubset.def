@@ -1,0 +1,31 @@
+Bootstrap: docker
+From: debian:bookworm-slim
+
+%post
+    apt-get update
+    apt-get install -y --no-install-recommends wget ca-certificates gettext-base
+    wget -q -O /usr/local/bin/subset-bam \
+        https://github.com/10XGenomics/subset-bam/releases/download/v1.1.0/subset-bam_linux
+    chmod 755 /usr/local/bin/subset-bam
+    apt-get purge -y --auto-remove wget
+    apt-get clean
+    rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /var/cache/apt/*
+
+%environment
+    export LC_ALL=C
+    export PATH=/usr/local/bin:$PATH
+
+%test
+    subset-bam --help
+
+%runscript
+    exec subset-bam "$@"
+
+%labels
+    Software subset-bam
+    Version 1.1.0
+    Source https://github.com/10XGenomics/subset-bam
+
+%help
+    10X Genomics subset-bam v1.1.0.
+    Usage: apptainer run subset-bam.sif --bam in.bam --cell-barcodes barcodes.tsv --out-bam out.bam
