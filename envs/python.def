@@ -21,7 +21,7 @@ From: condaforge/miniforge3:latest
     # as a fallback if any pip dependency needs to build from source.
     apt-get update
     apt-get install -y --no-install-recommends \
-        git ca-certificates build-essential
+        git ca-certificates build-essential parallel
     rm -rf /var/lib/apt/lists/*
 
     # Write the conda environment spec
