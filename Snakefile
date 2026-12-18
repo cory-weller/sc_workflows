@@ -17,6 +17,7 @@ cellbender = config.cellbender
 qc = config.qc
 qc_extract = config.qc_extract
 cellsnp = config.cellsnp
+pileup = config.pileup
 vireo = config.vireo
 preprocess = config.preprocess
 scanpy_single = config.scanpy_single
@@ -188,7 +189,7 @@ rule extract_qc_barcodes:
         good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt',
     output:
         qc_bam = cellranger.dir + '_QC/{library}/possorted_genome_bam.bam'
-    container: 'oras://quay.io/wellerca/sysbio-apptainer/tenxsubset:v1'
+    container: config.apptainer.tenxsubset
     params:
         scratch=slurm.scratch_dir,
     resources:
@@ -207,24 +208,37 @@ rule pileup_qc_bam:
     input: bam=cellranger.dir + '_QC/{library}/possorted_genome_bam.bam'
     output: vcf=config.data_dir + '/FREEMUXLET/{library}/ALL_AF_qc_bam.vcf.gz'
     params:
-        REF_FASTA=cellranger.transcriptome,
+        REF_FASTA=cellranger.fasta,
         scratch=slurm.scratch_dir,
-    conda: 'envs/python-env.yaml'
+    container: config.apptainer.python
     resources:
-        cpus_per_task = cellsnp.cpus_per_task
+        gres            = f"lscratch:{pileup.scratch_gb}",
+        cpus_per_task   = pileup.cpus_per_task,
+        mem_mb          = pileup.mem_mb,
+        runtime         = pileup.runtime,
+        slurm_partition       = pileup.partition
     script: 'scripts/pileup.sh'
 
 
 rule download_variants:
     '''
     downloads hg38 list of 7.4M SNPs with minor allele frequency (MAF) > 0.05
+    Checks expected md5 and deletes file if it doesn't match
     If this fails to download the complete file, retrieve it manually and place in the DATA/ directory.
     '''
     output: variant_vcf=config.data_dir + '/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz'
-    params: link = 'https://downloads.sourceforge.net/project/cellsnp/SNPlist/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz?ts=gAAAAABq21sviO-5LbOYEPzRReat1QUDD3Hdtj95e7DB13ajy2_BuQxYVdrDk4881BDw1YhHlzOcyqXkoU4jPtf1P3GdkQ2s3A%3D%3D&r=https%3A%2F%2Fsourceforge.net%2Fprojects%2Fcellsnp%2Ffiles%2FSNPlist%2Fgenome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz%2Fdownload'
+    params: link = 'https://sourceforge.net/projects/cellsnp/files/SNPlist/genome1K.phase3.SNP_AF5e2.chr1toX.hg38.vcf.gz',
+            md5='0666c9a3f5ee36e634c343c6fddfa299'
     shell:
         '''
-        wget -O {output} {params.link} 
+        wget -O tmp_vcf {params.link}
+        
+        if ! echo "{params.md5} tmp_vcf" | md5sum --check --status; then
+            rm -f tmp_vcf
+        echo "Hash mismatch. Deleted {output}."
+        else
+            mv tmp_vcf {output}
+        fi
         '''
 
 rule cellsnplite:
@@ -238,7 +252,7 @@ rule cellsnplite:
         good_bcs=cellbender.dir + '/{library}/qc-barcodes.txt'
     output:
         vcf = cellranger.dir + '_QC/{library}/cellSNP/cellSNP.cells.sorted.vcf.gz'
-    conda: 'envs/python-env.yaml'
+    container: config.apptainer.python
     params:
         scratch=slurm.scratch_dir,
         min_MAF=0.1,
@@ -257,7 +271,7 @@ rule concat_anndata:
     '''
     input: []   # define using _with_ keyword
     output: []  # define using _with_ keyword
-    conda: 'envs/python-env.yaml'
+    container: config.apptainer.python
     resources:
         mem_mb          = 700000
     script: 'scripts/concat-anndata.py'
@@ -321,7 +335,7 @@ rule vireo_single:
         donor_list = preprocess.reads_organized + '/{library}/provided_sample_list_renamed.txt'
     output:
         out=config.vireo.dir +'/{library}/vireo/donor_ids.tsv'
-    conda: 'envs/python-env.yaml'
+    container: config.apptainer.python
     params:
         scratch=slurm.scratch_dir,
     resources:
@@ -342,7 +356,7 @@ rule assign_cell_donors:
         in_h5 = cellbender.dir + '/{library}/output_filtered.h5'
     output:
         out_h5 = cellbender.dir + '/{library}/demux_cells.h5'
-    conda: 'envs/python-env.yaml'
+    container: config.apptainer.python
     params:
         min_fraction = vireo.min_fraction,
         min_cells = vireo.min_cells,
